@@ -240,6 +240,18 @@ config BATTERY_S2MU005
 
 	  This driver, if built as a module, will be called s2mu005-fuel-gauge.
 
+config BATTERY_SM5714
+	tristate "Silicon Mitus SM5714 fuel gauge driver"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  Say Y to enable support for the fuel gauge of the Silicon Mitus
+	  SM5714 interface PMIC, found in some Samsung Galaxy phones. The
+	  driver reports battery voltage, current, temperature and capacity
+	  and relies on the battery model loaded by the vendor software.
+
+	  This driver, if built as a module, will be called sm5714_fuel_gauge.
+
 config BATTERY_COLLIE
 	tristate "Sharp SL-5500 (collie) battery"
 	depends on SA1100_COLLIE && MCP_UCB1200
@@ -882,6 +894,19 @@ config CHARGER_SGM41542
 	select REGMAP_I2C
 	help
 	  Say Y to enable support for the SGM41542 battery charger.
+
+config CHARGER_SM5714
+	tristate "Silicon Mitus SM5714 charger driver"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  Say Y to enable support for the switching charger of the Silicon
+	  Mitus SM5714 interface PMIC, found in some Samsung Galaxy phones.
+	  The driver reports the charger state; charging limits are only
+	  programmed once charging is enabled through charge_behaviour or
+	  the enable_charging module parameter.
+
+	  This driver, if built as a module, will be called sm5714_charger.
 
 config CHARGER_SMB347
 	tristate "Summit Microelectronics SMB3XX Battery Charger"
