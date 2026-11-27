@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/display/panel/boe,bs066fbm.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: BOE BS066FBM 6.6" 1080x2408 DSI panel
+
+maintainers:
+  - Phapoom Saksri <hello@mindhas403.dev>
+
+description:
+  BOE BS066FBM 6.6" 1080x2408 120 Hz LCD panel found in the Samsung Galaxy
+  A23 5G. It is driven by a Synaptics TD4375 touch and display driver IC
+  (TDDI) in MIPI DSI video mode with Display Stream Compression. The
+  backlight level is set with DCS commands; the panel outputs a PWM signal
+  to an external backlight driver.
+
+allOf:
+  - $ref: panel-common.yaml#
+
+properties:
+  compatible:
+    const: boe,bs066fbm
+
+  reg:
+    maxItems: 1
+
+  vddi-supply:
+    description: 1.8 V I/O supply
+
+  vsp-supply:
+    description: Positive LCD bias supply
+
+  vsn-supply:
+    description: Negative LCD bias supply
+
+  reset-gpios: true
+
+  touch-reset-gpios:
+    maxItems: 1
+    description:
+      Reset line of the touch controller half of the TDDI, which has to be
+      released as part of the panel power-on sequence.
+
+  port: true
+
+required:
+  - compatible
+  - reg
+  - vddi-supply
+  - vsp-supply
+  - vsn-supply
+  - reset-gpios
+  - port
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+
+    dsi {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        panel@0 {
+            compatible = "boe,bs066fbm";
+            reg = <0>;
+
+            vddi-supply = <&vreg_l13a_1p8>;
+            vsp-supply = <&lcd_vsp>;
+            vsn-supply = <&lcd_vsn>;
+
+            reset-gpios = <&tlmm 78 GPIO_ACTIVE_LOW>;
+            touch-reset-gpios = <&tlmm 102 GPIO_ACTIVE_LOW>;
+
+            port {
+                panel_in: endpoint {
+                    remote-endpoint = <&dsi_out>;
+                };
+            };
+        };
+    };
+
+...
