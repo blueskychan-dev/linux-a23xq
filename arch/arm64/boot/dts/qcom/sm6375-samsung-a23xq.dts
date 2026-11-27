@@ -71,11 +71,7 @@
 		#size-cells = <2>;
 		ranges;
 
-		/*
-		 * msm.separate_gpu_kms=1: while the display subsystem is off the
-		 * GPU has to be its own (render-only) DRM device.
-		 */
-		bootargs = "console=tty0 clk_ignore_unused pd_ignore_unused rdinit=/init loglevel=7 printk.devkmsg=on msm.separate_gpu_kms=1";
+		bootargs = "console=tty0 clk_ignore_unused pd_ignore_unused rdinit=/init loglevel=7 printk.devkmsg=on";
 
 		framebuffer: framebuffer@85200000 {
 			compatible = "simple-framebuffer";
@@ -87,18 +83,22 @@
 			format = "a8r8g8b8";
 
 			/*
-			 * The display runs from the bootloader's setup with no driver
-			 * voting for its rail: hold VDDCX so that rpmpd's sync_state
-			 * doesn't drop it under the running MDP/DSI (the panel blinks).
+			 * Keep the bootloader-initialized display running until
+			 * the MDSS driver takes over (and removes this device),
+			 * holding VDDCX so that rpmpd's sync_state doesn't drop it
+			 * under the running MDP/DSI.
 			 */
 			power-domains = <&rpmpd SM6375_VDDCX>;
 			required-opps = <&rpmpd_opp_nom>;
 
-			/* Keep the display running: no panel driver yet */
 			clocks = <&gcc GCC_DISP_AHB_CLK>,
 				 <&gcc GCC_DISP_HF_AXI_CLK>,
 				 <&gcc GCC_DISP_THROTTLE_CORE_CLK>,
 				 <&gcc GCC_DISP_GPLL0_DIV_CLK_SRC>;
+
+			vddi-supply = <&pm6125_l13>;
+			vsp-supply = <&lcd_vsp>;
+			vsn-supply = <&lcd_vsn>;
 		};
 	};
 
@@ -117,6 +117,45 @@
 			linux,can-disable;
 			wakeup-source;
 		};
+	};
+
+	/*
+	 * KTZ8864B backlight/LCD bias IC: HWEN (lcd_bl_en) and the ENP/ENN
+	 * pins enabling its +/-5.5 V bias outputs (lcd_vsp/lcd_vsn). Modelled
+	 * as fixed regulators like in the stock DT (fixed_regulator@1..3).
+	 */
+	lcd_bl_en: lcd-bl-en-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "lcd_bl_en";
+		gpio = <&tlmm 58 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+		regulator-always-on;
+
+		pinctrl-0 = <&lcd_bl_en_default>;
+		pinctrl-names = "default";
+	};
+
+	lcd_vsn: lcd-vsn-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "lcd_vsn";
+		gpio = <&tlmm 37 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+
+		pinctrl-0 = <&lcd_vsn_en_default>;
+		pinctrl-names = "default";
+	};
+
+	lcd_vsp: lcd-vsp-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "lcd_vsp";
+		gpio = <&tlmm 32 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+
+		pinctrl-0 = <&lcd_vsp_en_default>;
+		pinctrl-names = "default";
 	};
 
 	reserved-memory {
@@ -205,17 +244,9 @@
 };
 
 /*
- * The display stays on the bootloader-configured simple-framebuffer for
- * now: keep dispcc away from the running display clocks.
- */
-&dispcc {
-	status = "disabled";
-};
-
-/*
- * REFGEN is the DSI PHY reference. Nothing claims it while the display runs
- * on the bootloader setup, so the regulator core turned it off at
- * late_initcall time and the panel started blinking.
+ * REFGEN is the DSI PHY reference. Keep it on while the display still runs
+ * from the bootloader setup, or the regulator core turns it off at
+ * late_initcall time and the panel blinks.
  */
 &refgen {
 	regulator-always-on;
@@ -270,6 +301,47 @@
  */
 &ipa {
 	firmware-name = "qcom/sm6375/samsung/a23xq/ipa_fws.mbn";
+	status = "okay";
+};
+
+&mdss {
+	status = "okay";
+};
+
+&mdss_dsi0 {
+	/* vdda-1p2-supply in the stock DT */
+	vdda-supply = <&pm6125_l4>;
+
+	status = "okay";
+
+	panel@0 {
+		compatible = "boe,bs066fbm";
+		reg = <0>;
+
+		vddi-supply = <&pm6125_l13>;
+		vsp-supply = <&lcd_vsp>;
+		vsn-supply = <&lcd_vsn>;
+
+		reset-gpios = <&tlmm 78 GPIO_ACTIVE_LOW>;
+		touch-reset-gpios = <&tlmm 102 GPIO_ACTIVE_LOW>;
+
+		pinctrl-0 = <&panel_reset_default>;
+		pinctrl-names = "default";
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&mdss_dsi0_out>;
+			};
+		};
+	};
+};
+
+&mdss_dsi0_out {
+	data-lanes = <0 1 2 3>;
+	remote-endpoint = <&panel_in>;
+};
+
+&mdss_dsi0_phy {
 	status = "okay";
 };
 
@@ -442,6 +514,12 @@
 			regulator-max-microvolt = <1800000>;
 		};
 
+		/* lcd_vddi */
+		pm6125_l13: l13 {
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+		};
+
 		pm6125_l14: l14 {
 			regulator-min-microvolt = <1700000>;
 			regulator-max-microvolt = <1900000>;
@@ -565,7 +643,7 @@
 		/* ovt,irq-gpio = <&tlmm 22 IRQF_TRIGGER_LOW | IRQF_ONESHOT> */
 		interrupts-extended = <&tlmm 22 IRQ_TYPE_LEVEL_LOW>;
 		/* stock tsp_rst fixed regulator, active high = out of reset */
-		reset-gpios = <&tlmm 102 GPIO_ACTIVE_LOW>;
+		/* tsp_rst (GPIO102) is owned by the panel driver (touch-reset-gpios) */
 
 		pinctrl-0 = <&ts_int_default>;
 		pinctrl-names = "default";
@@ -597,6 +675,32 @@
 		pins = "gpio45", "gpio46", "gpio56";
 		function = "qup02";
 		drive-strength = <6>;
+		bias-disable;
+	};
+
+	/* Pin states from the stock ldo_gpio1..5 nodes */
+	lcd_vsp_en_default: lcd-vsp-en-default-state {
+		pins = "gpio32";
+		function = "gpio";
+		bias-disable;
+	};
+
+	lcd_vsn_en_default: lcd-vsn-en-default-state {
+		pins = "gpio37";
+		function = "gpio";
+		bias-disable;
+	};
+
+	lcd_bl_en_default: lcd-bl-en-default-state {
+		pins = "gpio58";
+		function = "gpio";
+		bias-disable;
+	};
+
+	/* lcd_rst and tsp_rst */
+	panel_reset_default: panel-reset-default-state {
+		pins = "gpio78", "gpio102";
+		function = "gpio";
 		bias-disable;
 	};
 };
