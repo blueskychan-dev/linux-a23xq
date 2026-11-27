@@ -66,7 +66,11 @@
 		#size-cells = <2>;
 		ranges;
 
-		bootargs = "console=tty0 clk_ignore_unused pd_ignore_unused rdinit=/init loglevel=7 printk.devkmsg=on";
+		/*
+		 * msm.separate_gpu_kms=1: while the display subsystem is off the
+		 * GPU has to be its own (render-only) DRM device.
+		 */
+		bootargs = "console=tty0 clk_ignore_unused pd_ignore_unused rdinit=/init loglevel=7 printk.devkmsg=on msm.separate_gpu_kms=1";
 
 		framebuffer: framebuffer@85200000 {
 			compatible = "simple-framebuffer";
@@ -187,6 +191,14 @@
 	reg = <0 0xc0000000 0 0x5600000>;
 };
 
+/*
+ * The display stays on the bootloader-configured simple-framebuffer for
+ * now: keep dispcc away from the running display clocks.
+ */
+&dispcc {
+	status = "disabled";
+};
+
 &gpi_dma0 {
 	status = "okay";
 };
@@ -220,6 +232,14 @@
 		monitored-battery = <&battery>;
 		power-supplies = <&sm5714_charger>;
 	};
+};
+
+&gpu {
+	status = "okay";
+};
+
+&gpu_zap_shader {
+	firmware-name = "qcom/sm6375/samsung/a23xq/a615_zap.mbn";
 };
 
 &pm6125_gpios {
