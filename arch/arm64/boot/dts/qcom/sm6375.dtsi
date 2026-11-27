@@ -918,6 +918,13 @@
 				bias-disable;
 			};
 
+			qup_spi2_default: qup-spi2-default-state {
+				pins = "gpio45", "gpio46", "gpio56", "gpio57";
+				function = "qup02";
+				drive-strength = <6>;
+				bias-disable;
+			};
+
 			qup_uart1_default: qup-uart1-default-state {
 				cts-pins {
 					pins = "gpio61";
@@ -1272,6 +1279,8 @@
 				clock-names = "se";
 				clocks = <&gcc GCC_QUPV3_WRAP0_S2_CLK>;
 				interrupts = <GIC_SPI 329 IRQ_TYPE_LEVEL_HIGH>;
+				pinctrl-names = "default";
+				pinctrl-0 = <&qup_spi2_default>;
 				power-domains = <&rpmpd SM6375_VDDCX>;
 				operating-points-v2 = <&qup_opp_table>;
 				dmas = <&gpi_dma0 0 2 QCOM_GPI_SPI>,
