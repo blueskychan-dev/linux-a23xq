@@ -42,6 +42,24 @@
 		      <0x1 0x80000000 0x1 0x00000000>;
 	};
 
+	/*
+	 * Charging limits for the SM5714 charger. The stock kernel uses
+	 * battery,chg_float_voltage = 4420 mV for a new battery and steps it
+	 * down with the cycle count (battery,age_data: 4400/4380/4360/4310 mV);
+	 * the stock kernel on this unit was running at the last step (BATREG
+	 * 0x20 = 4310 mV in the stock dmesg), so that is used. 550 mA is the
+	 * stock charge current for a USB port (cable-info current_group_12),
+	 * 250 mA the final top-off current (full_check_current_2nd).
+	 */
+	battery: battery {
+		compatible = "simple-battery";
+		device-chemistry = "lithium-ion";
+		voltage-max-design-microvolt = <4420000>;
+		constant-charge-voltage-max-microvolt = <4310000>;
+		constant-charge-current-max-microamp = <550000>;
+		charge-term-current-microamp = <250000>;
+	};
+
 	chosen {
 		#address-cells = <2>;
 		#size-cells = <2>;
@@ -176,6 +194,33 @@
 	status = "okay";
 };
 
+&i2c8 {
+	/* 400 kHz, qcom,clk-freq-out in the stock DT */
+	clock-frequency = <400000>;
+
+	status = "okay";
+
+	/*
+	 * SM5714 interface PMIC: charger/interrupt source at 0x49, fuel gauge
+	 * at 0x71, MUIC at 0x25 (not described yet). Its interrupt is GPIO 84,
+	 * left out until a driver demultiplexes it; both drivers poll.
+	 * The USB PD block (0x33) and the HL7132 direct charger (0x5e) on this
+	 * bus are intentionally not described.
+	 */
+	sm5714_charger: charger@49 {
+		compatible = "siliconmitus,sm5714-charger";
+		reg = <0x49>;
+		monitored-battery = <&battery>;
+	};
+
+	fuel-gauge@71 {
+		compatible = "siliconmitus,sm5714-fuel-gauge";
+		reg = <0x71>;
+		monitored-battery = <&battery>;
+		power-supplies = <&sm5714_charger>;
+	};
+};
+
 &pm6125_gpios {
 	vol_up_n: vol-up-n-state {
 		pins = "gpio5";
@@ -200,6 +245,11 @@
 &pon_resin {
 	linux,code = <KEY_VOLUMEDOWN>;
 	status = "okay";
+};
+
+&qup_i2c8_default {
+	/* Stock qupv3_se8_i2c_active */
+	drive-strength = <8>;
 };
 
 &qupv3_id_0 {
