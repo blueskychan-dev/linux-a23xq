@@ -342,9 +342,10 @@
 			regulator-max-microvolt = <3312000>;
 		};
 
+		/* UFS VCC: pinned to the stock UFS level (vcc-voltage-level) */
 		pm6125_l24: l24 {
-			regulator-min-microvolt = <2704000>;
-			regulator-max-microvolt = <3544000>;
+			regulator-min-microvolt = <2952000>;
+			regulator-max-microvolt = <2960000>;
 		};
 	};
 
@@ -396,6 +397,25 @@
 &tlmm {
 	/* Secure SPI for the fingerprint sensor, owned by TrustZone */
 	gpio-reserved-ranges = <13 4>;
+};
+
+/* Supplies and limits from the stock DT (ufshc@4804000, ufsphy_mem@4807000) */
+&ufs_mem_hc {
+	reset-gpios = <&tlmm 156 GPIO_ACTIVE_LOW>;
+
+	vcc-supply = <&pm6125_l24>;
+	vcc-max-microamp = <800000>;
+	vccq2-supply = <&pm6125_l11>;
+	vccq2-max-microamp = <800000>;
+
+	status = "okay";
+};
+
+&ufs_mem_phy {
+	vdda-phy-supply = <&pm6125_l7>;
+	vdda-pll-supply = <&pm6125_l4>;
+
+	status = "okay";
 };
 
 &usb_1 {
