@@ -12,6 +12,7 @@
 #define PMK8350_SID 6
 
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
 #include "sm6375.dtsi"
 #include "pm6125.dtsi"
 #include "pmk8350.dtsi"
@@ -490,9 +491,63 @@
 	};
 };
 
+/*
+ * Touchscreen: TD4375 TDDI on QUP SE2 (stock: qupv3_se2_spi@4a88000, device
+ * ovt_tcm@1). All stock chip selects are the GPIO57 cs-gpio, and the stock
+ * tsp_spi_active state muxes only CLK/MISO/MOSI to the QUP.
+ *
+ * Supplies: the touch shares the panel rails (lcd_vddi = PM6125 L13 1.8 V,
+ * lcd_vsp GPIO32, lcd_vsn GPIO37, tsp_rst GPIO102, lcd_rst GPIO78, all
+ * regulator-fixed/RPM in stock). They are left as the bootloader set them
+ * (panel on for the simple-framebuffer); describing them without a panel
+ * driver would let Linux switch the display off as unused.
+ */
+&spi2 {
+	pinctrl-0 = <&ts_spi_active>;
+	cs-gpios = <&tlmm 57 GPIO_ACTIVE_LOW>;
+	status = "okay";
+
+	touchscreen@0 {
+		compatible = "syna,td4375";
+		reg = <0>;
+
+		/* ovt,irq-gpio = <&tlmm 22 IRQF_TRIGGER_LOW | IRQF_ONESHOT> */
+		interrupts-extended = <&tlmm 22 IRQ_TYPE_LEVEL_LOW>;
+		/* stock tsp_rst fixed regulator, active high = out of reset */
+		reset-gpios = <&tlmm 102 GPIO_ACTIVE_LOW>;
+
+		pinctrl-0 = <&ts_int_default>;
+		pinctrl-names = "default";
+
+		/* stock ovt,fw_name for this panel (lcd_id 5B6220, BOE) */
+		firmware-name = "td4375_a23xq_boe.bin";
+
+		/* ovt,spi-mode = <3>, spi-max-frequency = <7000000> */
+		spi-max-frequency = <7000000>;
+		spi-cpha;
+		spi-cpol;
+	};
+};
+
 &tlmm {
 	/* Secure SPI for the fingerprint sensor, owned by TrustZone */
 	gpio-reserved-ranges = <13 4>;
+
+	/* stock ovt_tsp_int_on */
+	ts_int_default: ts-int-default-state {
+		pins = "gpio22";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	/* stock tsp_spi_active: CS (GPIO57) is driven as cs-gpio */
+	ts_spi_active: ts-spi-active-state {
+		pins = "gpio45", "gpio46", "gpio56";
+		function = "qup02";
+		drive-strength = <6>;
+		bias-disable;
+	};
 };
 
 &uart1 {
