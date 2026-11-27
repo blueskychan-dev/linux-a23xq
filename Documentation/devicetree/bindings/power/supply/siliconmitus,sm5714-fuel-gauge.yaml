@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/power/supply/siliconmitus,sm5714-fuel-gauge.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Silicon Mitus SM5714 Fuel Gauge
+
+maintainers:
+  - Phapoom Saksri <hello@mindhas403.dev>
+
+description:
+  Fuel gauge block of the Silicon Mitus SM5714 interface PMIC. It answers on
+  its own I2C address, separate from the charger and MUIC blocks.
+
+allOf:
+  - $ref: power-supply.yaml#
+
+properties:
+  compatible:
+    const: siliconmitus,sm5714-fuel-gauge
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    description: Shared SM5714 interrupt line (low voltage alert)
+    maxItems: 1
+
+  monitored-battery: true
+
+required:
+  - compatible
+  - reg
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    i2c {
+      #address-cells = <1>;
+      #size-cells = <0>;
+
+      fuel-gauge@71 {
+        compatible = "siliconmitus,sm5714-fuel-gauge";
+        reg = <0x71>;
+        power-supplies = <&charger>;
+      };
+    };

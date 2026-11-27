@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/power/supply/siliconmitus,sm5714-charger.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Silicon Mitus SM5714 Charger
+
+maintainers:
+  - Phapoom Saksri <hello@mindhas403.dev>
+
+description:
+  Switching charger block of the Silicon Mitus SM5714 interface PMIC. This
+  is the main I2C address of the chip, which also holds the interrupt
+  source register for the charger, MUIC and fuel gauge blocks.
+
+allOf:
+  - $ref: power-supply.yaml#
+
+properties:
+  compatible:
+    const: siliconmitus,sm5714-charger
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    description: SM5714 interrupt line (active low, shared by all blocks)
+    maxItems: 1
+
+  monitored-battery:
+    description:
+      Battery whose constant-charge-voltage-max-microvolt,
+      constant-charge-current-max-microamp and charge-term-current-microamp
+      are used as charging limits. Without it the charger is only monitored.
+
+required:
+  - compatible
+  - reg
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/interrupt-controller/irq.h>
+
+    i2c {
+      #address-cells = <1>;
+      #size-cells = <0>;
+
+      charger@49 {
+        compatible = "siliconmitus,sm5714-charger";
+        reg = <0x49>;
+        interrupt-parent = <&tlmm>;
+        interrupts = <84 IRQ_TYPE_LEVEL_LOW>;
+        monitored-battery = <&battery>;
+      };
+    };
