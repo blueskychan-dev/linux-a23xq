@@ -1286,6 +1286,21 @@ config TOUCHSCREEN_SUR40
 	  To compile this driver as a module, choose M here: the
 	  module will be called sur40.
 
+config TOUCHSCREEN_SYNAPTICS_TCM_SPI
+	tristate "Synaptics TouchComm SPI touchscreen (flashless TDDI)"
+	depends on SPI
+	select CRC32
+	help
+	  Say Y here if you have a flashless Synaptics / OmniVision TDDI
+	  touch controller speaking the TouchComm protocol over SPI, such
+	  as the TD4375 found in the Samsung Galaxy A23 5G. The touch
+	  firmware is downloaded by the host on every power-on.
+
+	  If unsure, say N.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called synaptics_tcm_spi.
+
 config TOUCHSCREEN_SURFACE3_SPI
 	tristate "Ntrig/Microsoft Surface 3 SPI touchscreen"
 	depends on SPI
