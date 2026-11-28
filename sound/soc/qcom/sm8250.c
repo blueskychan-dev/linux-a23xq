@@ -3,6 +3,7 @@
 
 #include <dt-bindings/sound/qcom,q6afe.h>
 #include <linux/module.h>
+#include <linux/of.h>
 #include <linux/platform_device.h>
 #include <sound/soc.h>
 #include <sound/soc-dapm.h>
@@ -17,6 +18,8 @@
 #include "sdw.h"
 
 #define MI2S_BCLK_RATE		1536000
+/* 48 kHz, 2 x 32-bit slots (24-bit samples) */
+#define MI2S_BCLK_RATE_32BIT	3072000
 
 struct sm8250_snd_data {
 	bool stream_prepared[AFE_PORT_MAX];
@@ -65,6 +68,18 @@ static void sm8250_snd_exit(struct snd_soc_pcm_runtime *rtd)
 
 }
 
+/*
+ * The TAS2562 speaker amp on the Galaxy A23 5G flags a TDM clock error and
+ * stays nearly silent with 16-bit slots (32 BCLKs per frame). Run its MI2S
+ * link like the vendor kernel does: 24-bit samples in 32-bit slots.
+ */
+static bool sm8250_mi2s_32bit(struct snd_soc_pcm_runtime *rtd)
+{
+	return snd_soc_rtd_to_cpu(rtd, 0)->id == PRIMARY_MI2S_RX &&
+	       of_device_is_compatible(rtd->card->dev->of_node,
+				       "samsung,a23xq-sndcard");
+}
+
 static int sm8250_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
 				     struct snd_pcm_hw_params *params)
 {
@@ -76,7 +91,12 @@ static int sm8250_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
 
 	rate->min = rate->max = 48000;
 	channels->min = channels->max = 2;
-	snd_mask_set_format(fmt, SNDRV_PCM_FORMAT_S16_LE);
+	if (sm8250_mi2s_32bit(rtd)) {
+		snd_mask_none(fmt);
+		snd_mask_set_format(fmt, SNDRV_PCM_FORMAT_S24_LE);
+	} else {
+		snd_mask_set_format(fmt, SNDRV_PCM_FORMAT_S16_LE);
+	}
 
 	return 0;
 }
@@ -94,7 +114,9 @@ static int sm8250_snd_startup(struct snd_pcm_substream *substream)
 		codec_dai_fmt |= SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_I2S;
 		snd_soc_dai_set_sysclk(cpu_dai,
 			Q6AFE_LPASS_CLK_ID_PRI_MI2S_IBIT,
-			MI2S_BCLK_RATE, SNDRV_PCM_STREAM_PLAYBACK);
+			sm8250_mi2s_32bit(rtd) ? MI2S_BCLK_RATE_32BIT :
+						 MI2S_BCLK_RATE,
+			SNDRV_PCM_STREAM_PLAYBACK);
 		snd_soc_dai_set_fmt(cpu_dai, fmt);
 		snd_soc_dai_set_fmt(codec_dai, codec_dai_fmt);
 		break;
