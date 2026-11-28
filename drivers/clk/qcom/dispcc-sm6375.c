@@ -477,7 +477,8 @@ static struct clk_branch disp_cc_mdss_vsync_clk = {
 };
 
 static struct clk_branch disp_cc_sleep_clk = {
-	.halt_check = BRANCH_HALT,
+	/* status never reports 'on' (no parent described): don't poll it */
+	.halt_check = BRANCH_HALT_SKIP,
 	.clkr = {
 		.enable_reg = 0x5004,
 		.enable_mask = BIT(0),
@@ -490,7 +491,8 @@ static struct clk_branch disp_cc_sleep_clk = {
 };
 
 static struct clk_branch disp_cc_xo_clk = {
-	.halt_check = BRANCH_HALT,
+	/* like the sleep clk: downstream just sets the enable bit */
+	.halt_check = BRANCH_HALT_SKIP,
 	.clkr = {
 		.enable_reg = 0x5008,
 		.enable_mask = BIT(0),
