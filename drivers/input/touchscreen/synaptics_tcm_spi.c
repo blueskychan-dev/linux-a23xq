@@ -265,7 +265,8 @@ static int tcm_spi_write(struct tcm_ts *ts, const u8 *buf, unsigned int len)
 	unsigned int i, n, nr = 0, off = 0;
 	int ret;
 
-	if (len <= PAGE_SIZE - offset_in_page(buf))
+	/* physically contiguous: one transfer, one DMA segment */
+	if (!is_vmalloc_addr(buf) || len <= PAGE_SIZE - offset_in_page(buf))
 		return spi_write(ts->spi, buf, len);
 
 	nr = DIV_ROUND_UP(offset_in_page(buf) + len, PAGE_SIZE);
@@ -669,7 +670,7 @@ static int tcm_command(struct tcm_ts *ts, u8 cmd, const u8 *payload,
 	mutex_lock(&ts->cmd_lock);
 
 	chunk = (single_chunk || !ts->wr_chunk) ? total : ts->wr_chunk - 1;
-	wbuf = kvmalloc(min(chunk, total) + 1, GFP_KERNEL);
+	wbuf = kmalloc(min(chunk, total) + 1, GFP_KERNEL);
 	if (!wbuf) {
 		ret = -ENOMEM;
 		goto out_unlock;
@@ -715,7 +716,7 @@ static int tcm_command(struct tcm_ts *ts, u8 cmd, const u8 *payload,
 			usleep_range(500, 1000);
 	}
 	mutex_unlock(&ts->xfer_lock);
-	kvfree(wbuf);
+	kfree(wbuf);
 
 	if (!ret && !wait_for_completion_timeout(&ts->resp_done,
 						 msecs_to_jiffies(timeout_ms))) {
@@ -933,7 +934,7 @@ static int tcm_host_download(struct tcm_ts *ts)
 
 	/* 14 reserved bytes, byte 0 = size >> 16, then the application code */
 	len = TCM_ROMBOOT_RESERVED_BYTES + img.app_code.size;
-	buf = kvzalloc(len, GFP_KERNEL);
+	buf = kzalloc(len, GFP_KERNEL);
 	if (!buf) {
 		ret = -ENOMEM;
 		goto out_release;
@@ -944,7 +945,7 @@ static int tcm_host_download(struct tcm_ts *ts)
 
 	ret = tcm_command(ts, TCM_CMD_ROMBOOT_DOWNLOAD, buf, len, NULL, 0, NULL,
 			  TCM_DOWNLOAD_TIMEOUT_MS, true);
-	kvfree(buf);
+	kfree(buf);
 	if (ret) {
 		dev_err(ts->dev, "ROMBOOT download failed: %d\n", ret);
 		goto out_release;
