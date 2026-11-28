@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/usb/siliconmitus,sm5714-typec.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Silicon Mitus SM5714 USB Type-C port
+
+maintainers:
+  - Phapoom Saksri <hello@mindhas403.dev>
+
+description:
+  USB PD / Type-C block of the Silicon Mitus SM5714 interface PMIC, on its
+  own I2C address. The block detects attach, plug orientation and the power
+  role on the CC pins in hardware.
+
+properties:
+  compatible:
+    const: siliconmitus,sm5714-typec
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  vbus-supply:
+    description: Regulator that supplies VBUS in source role.
+
+  connector:
+    type: object
+    $ref: /schemas/connector/usb-connector.yaml#
+    unevaluatedProperties: false
+
+    properties:
+      compatible:
+        const: usb-c-connector
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - connector
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/interrupt-controller/irq.h>
+
+    i2c {
+      #address-cells = <1>;
+      #size-cells = <0>;
+
+      typec@33 {
+        compatible = "siliconmitus,sm5714-typec";
+        reg = <0x33>;
+        interrupts-extended = <&tlmm 24 IRQ_TYPE_LEVEL_LOW>;
+        vbus-supply = <&otg_vbus>;
+
+        connector {
+          compatible = "usb-c-connector";
+          label = "USB-C";
+          power-role = "dual";
+          data-role = "dual";
+          typec-power-opmode = "default";
+          pd-disable;
+
+          ports {
+            #address-cells = <1>;
+            #size-cells = <0>;
+
+            port@0 {
+              reg = <0>;
+
+              endpoint {
+                remote-endpoint = <&usb_hs>;
+              };
+            };
+          };
+        };
+      };
+    };
