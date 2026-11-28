@@ -437,8 +437,11 @@
 };
 
 &i2c10 {
-	/* qcom,clk-freq-out = 1 MHz in the stock qupv3_se10_i2c */
-	clock-frequency = <1000000>;
+	/*
+	 * Stock runs this bus at 1 MHz (qcom,clk-freq-out), but with the mainline
+	 * Fast-mode Plus timings any transfer longer than one byte times out.
+	 */
+	clock-frequency = <400000>;
 
 	status = "okay";
 
