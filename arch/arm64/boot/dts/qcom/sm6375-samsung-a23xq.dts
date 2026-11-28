@@ -13,6 +13,7 @@
 
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/leds/common.h>
 #include <dt-bindings/sound/qcom,q6asm.h>
 #include <dt-bindings/sound/qcom,q6dsp-lpass-ports.h>
 #include <dt-bindings/sound/qcom,q6voice.h>
@@ -639,15 +640,77 @@
 
 	/*
 	 * SM5714 interface PMIC: charger/interrupt source at 0x49, fuel gauge
-	 * at 0x71, MUIC at 0x25 (not described yet). Its interrupt is GPIO 84,
-	 * left out until a driver demultiplexes it; both drivers poll.
-	 * The USB PD block (0x33) and the HL7132 direct charger (0x5e) on this
-	 * bus are intentionally not described.
+	 * at 0x71, USB PD/Type-C block at 0x33, MUIC at 0x25 (not described
+	 * yet). Its main interrupt is GPIO 84, left out until a driver
+	 * demultiplexes it; the charger and fuel gauge drivers poll. The
+	 * HL7132 direct charger (0x5e) on this bus is intentionally not
+	 * described.
+	 *
+	 * Type-C block: stock usbpd-sm5714@33, usbpd,usbpd_int = GPIO 24.
 	 */
+	typec@33 {
+		compatible = "siliconmitus,sm5714-typec";
+		reg = <0x33>;
+		interrupts-extended = <&tlmm 24 IRQ_TYPE_LEVEL_LOW>;
+
+		pinctrl-0 = <&usbpd_irq_default>;
+		pinctrl-names = "default";
+
+		vbus-supply = <&sm5714_otg_vbus>;
+
+		connector {
+			compatible = "usb-c-connector";
+			label = "USB-C";
+			power-role = "dual";
+			data-role = "dual";
+			typec-power-opmode = "default";
+			pd-disable;
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port@0 {
+					reg = <0>;
+
+					typec_hs: endpoint {
+						remote-endpoint = <&usb_1_dwc3_hs>;
+					};
+				};
+			};
+		};
+	};
+
 	sm5714_charger: charger@49 {
 		compatible = "siliconmitus,sm5714-charger";
 		reg = <0x49>;
 		monitored-battery = <&battery>;
+
+		/* Reverse boost to VBUS, 5.1 V as set by the stock op-mode table */
+		sm5714_otg_vbus: usb-otg-vbus-regulator {
+			regulator-name = "sm5714_otg_vbus";
+			regulator-min-microvolt = <5100000>;
+			regulator-max-microvolt = <5100000>;
+		};
+
+		/*
+		 * Stock sm5714-fled node: flash-en GPIO 88, torch-en GPIO 89.
+		 * The stock torch levels go up to 225 mA (MLED code 0x7).
+		 */
+		led-controller {
+			compatible = "siliconmitus,sm5714-fled";
+			flash-gpios = <&tlmm 88 GPIO_ACTIVE_HIGH>;
+			torch-gpios = <&tlmm 89 GPIO_ACTIVE_HIGH>;
+
+			pinctrl-0 = <&fled_default>;
+			pinctrl-names = "default";
+
+			led {
+				function = LED_FUNCTION_TORCH;
+				color = <LED_COLOR_ID_WHITE>;
+				led-max-microamp = <225000>;
+			};
+		};
 	};
 
 	fuel-gauge@71 {
@@ -1214,6 +1277,22 @@
 		bias-disable;
 	};
 
+	/* Stock cam_torch_active (GPIO 89); GPIO 88 is the flash enable */
+	fled_default: fled-default-state {
+		pins = "gpio88", "gpio89";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	/* Stock usbpd_irq */
+	usbpd_irq_default: usbpd-irq-default-state {
+		pins = "gpio24";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
 	/* Stock wcd937x_reset_active */
 	wcd_reset_default: wcd-reset-default-state {
 		pins = "gpio83";
@@ -1278,8 +1357,21 @@
 };
 
 &usb_1_dwc3 {
-	dr_mode = "peripheral";
+	/*
+	 * The role comes from the SM5714 Type-C driver; until it loads (or
+	 * while nothing is attached) the controller stays a peripheral, so
+	 * USB networking keeps working without it.
+	 */
+	dr_mode = "otg";
+	usb-role-switch;
+	role-switch-default-mode = "peripheral";
 	maximum-speed = "high-speed";
+
+	port {
+		usb_1_dwc3_hs: endpoint {
+			remote-endpoint = <&typec_hs>;
+		};
+	};
 };
 
 &usb_1_hsphy {
