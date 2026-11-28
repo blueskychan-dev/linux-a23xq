@@ -247,6 +247,15 @@
 	firmware-name = "qcom/sm6375/samsung/a23xq/a615_zap.mbn";
 };
 
+/*
+ * The AP loads the GSI firmware through TZ (stock: qcom,ipa_fws, pas-id 15,
+ * memory-region ipa_fw@8aa00000), squashed from the stock ipa_fws.mdt.
+ */
+&ipa {
+	firmware-name = "qcom/sm6375/samsung/a23xq/ipa_fws.mbn";
+	status = "okay";
+};
+
 &pm6125_gpios {
 	vol_up_n: vol-up-n-state {
 		pins = "gpio5";
