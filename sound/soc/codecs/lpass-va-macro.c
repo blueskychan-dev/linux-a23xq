@@ -250,6 +250,19 @@ static const struct va_macro_data sc7280_va_data = {
 	.has_npl_clk = false,
 };
 
+/*
+ * SM6375 has a Bolero 2.1 codec (downstream qcom,bolero-version = <5>,
+ * BOLERO_VERSION_2_1, identified there by CORE_ID_0 = 0x2 and
+ * CORE_ID_1 = 0xe). va_macro_set_lpass_codec_version() only knows the
+ * 2.0 and 2.5+ minor revisions for a major revision of 2, so use the
+ * known version instead of reading it back.
+ */
+static const struct va_macro_data sm6375_va_data = {
+	.has_swr_master = true,
+	.has_npl_clk = true,
+	.version = LPASS_CODEC_VERSION_2_1,
+};
+
 static const struct va_macro_data sm8450_va_data = {
 	.has_swr_master = true,
 	.has_npl_clk = true,
@@ -1771,6 +1784,7 @@ static const struct dev_pm_ops va_macro_pm_ops = {
 static const struct of_device_id va_macro_dt_match[] = {
 	{ .compatible = "qcom,sc7280-lpass-va-macro", .data = &sc7280_va_data },
 	{ .compatible = "qcom,sm6115-lpass-va-macro", .data = &sm8450_va_data },
+	{ .compatible = "qcom,sm6375-lpass-va-macro", .data = &sm6375_va_data },
 	{ .compatible = "qcom,sm8250-lpass-va-macro", .data = &sm8250_va_data },
 	{ .compatible = "qcom,sm8450-lpass-va-macro", .data = &sm8450_va_data },
 	{ .compatible = "qcom,sm8550-lpass-va-macro", .data = &sm8550_va_data },
