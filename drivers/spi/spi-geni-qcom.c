@@ -1192,6 +1192,12 @@ static int spi_geni_probe(struct platform_device *pdev)
 	spi->transfer_one = spi_geni_transfer_one;
 	spi->can_dma = geni_can_dma;
 	spi->dma_map_dev = dev->parent;
+	/*
+	 * In GSI mode a transfer is one GPI TRE, i.e. one scatterlist entry:
+	 * allow buffers up to max_dma_len to map as a single segment instead
+	 * of being split at the 64k default (which GPI then rejects).
+	 */
+	dma_set_max_seg_size(dev->parent, spi->max_dma_len);
 	spi->auto_runtime_pm = true;
 	spi->handle_err = spi_geni_handle_err;
 	spi->use_gpio_descriptors = true;
