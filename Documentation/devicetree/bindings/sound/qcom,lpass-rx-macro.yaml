@@ -27,6 +27,9 @@ properties:
               - qcom,sm8750-lpass-rx-macro
               - qcom,x1e80100-lpass-rx-macro
           - const: qcom,sm8550-lpass-rx-macro
+      - items:
+          - const: qcom,sm6375-lpass-rx-macro
+          - const: qcom,sm6115-lpass-rx-macro
 
   reg:
     maxItems: 1
@@ -86,8 +89,9 @@ allOf:
   - if:
       properties:
         compatible:
-          enum:
-            - qcom,sm6115-lpass-rx-macro
+          contains:
+            enum:
+              - qcom,sm6115-lpass-rx-macro
     then:
       properties:
         clocks:
