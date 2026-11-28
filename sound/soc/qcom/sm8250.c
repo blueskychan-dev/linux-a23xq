@@ -91,6 +91,9 @@ static int sm8250_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
 
 	rate->min = rate->max = 48000;
 	channels->min = channels->max = 2;
+	/* Single-mic TX path: CVP voice processing expects a mono port */
+	if (snd_soc_rtd_to_cpu(rtd, 0)->id == TX_CODEC_DMA_TX_3)
+		channels->min = channels->max = 1;
 	if (sm8250_mi2s_32bit(rtd)) {
 		snd_mask_none(fmt);
 		snd_mask_set_format(fmt, SNDRV_PCM_FORMAT_S24_LE);
