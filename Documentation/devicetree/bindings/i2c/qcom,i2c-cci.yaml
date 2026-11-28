@@ -39,6 +39,7 @@ properties:
               - qcom,shikra-cci
               - qcom,sm6150-cci
               - qcom,sm6350-cci
+              - qcom,sm6375-cci
               - qcom,sm8250-cci
               - qcom,sm8450-cci
               - qcom,sm8550-cci
@@ -141,6 +142,7 @@ allOf:
               - qcom,qcm2290-cci
               - qcom,qcs8300-cci
               - qcom,shikra-cci
+              - qcom,sm6375-cci
               - qcom,sm8750-cci
     then:
       properties:
