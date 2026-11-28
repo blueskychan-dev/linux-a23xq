@@ -61,6 +61,11 @@
 		charge-term-current-microamp = <250000>;
 	};
 
+	aliases {
+		/* qcom_geni_serial needs an alias to pick a port (BT HS-UART) */
+		serial1 = &uart1;
+	};
+
 	chosen {
 		#address-cells = <2>;
 		#size-cells = <2>;
