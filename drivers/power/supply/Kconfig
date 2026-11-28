@@ -898,13 +898,15 @@ config CHARGER_SGM41542
 config CHARGER_SM5714
 	tristate "Silicon Mitus SM5714 charger driver"
 	depends on I2C
+	depends on REGULATOR
 	select REGMAP_I2C
 	help
 	  Say Y to enable support for the switching charger of the Silicon
 	  Mitus SM5714 interface PMIC, found in some Samsung Galaxy phones.
 	  The driver reports the charger state; charging limits are only
 	  programmed once charging is enabled through charge_behaviour or
-	  the enable_charging module parameter.
+	  the enable_charging module parameter. It also provides the USB
+	  OTG VBUS regulator and powers the SM5714 flash LED block.
 
 	  This driver, if built as a module, will be called sm5714_charger.
 

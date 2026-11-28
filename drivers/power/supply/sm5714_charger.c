@@ -10,6 +10,13 @@
  * programs the limits from the monitored-battery node, capped to what the
  * Samsung kernel uses for a USB port (no input type detection is done).
  *
+ * The operating mode field is shared with the reverse boost, which feeds
+ * either VBUS (USB OTG) or the flash LED driver. The driver arbitrates it
+ * the way the downstream sm5714_charger_oper.c table does: the boost users
+ * are the OTG VBUS regulator registered here and the flash LED driver,
+ * which is instantiated from a child node and calls
+ * sm5714_charger_set_torch_boost().
+ *
  * Register layout, encodings and the enable sequence come from the Samsung
  * downstream driver (drivers/battery/charger/sm5714_charger).
  */
@@ -21,8 +28,11 @@
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
+#include <linux/of_platform.h>
+#include <linux/power/sm5714_charger.h>
 #include <linux/power_supply.h>
 #include <linux/regmap.h>
+#include <linux/regulator/driver.h>
 #include <linux/workqueue.h>
 
 #define SM5714_CHG_REG_STATUS1		0x0d
@@ -39,6 +49,7 @@
 #define SM5714_CHG_REG_STATUS3		0x0f
 #define SM5714_CHG_STATUS3_FASTTMROFF	BIT(5)
 #define SM5714_CHG_STATUS3_TRICKLETMROFF BIT(4)
+#define SM5714_CHG_STATUS3_OTGFAIL	BIT(2)
 #define SM5714_CHG_STATUS3_THEMSHDN	BIT(1)
 #define SM5714_CHG_REG_CNTL1		0x13
 #define SM5714_CHG_CNTL1_AICLEN_VBUS	BIT(6)
@@ -47,6 +58,8 @@
 #define SM5714_CHG_CNTL2_OP_MODE	GENMASK(3, 0)
 #define SM5714_CHG_OP_MODE_SUSPEND	0x0
 #define SM5714_CHG_OP_MODE_CHG_ON_VBUS	0x5
+#define SM5714_CHG_OP_MODE_USB_OTG	0x7
+#define SM5714_CHG_OP_MODE_FLASH_BOOST	0x8
 #define SM5714_CHG_REG_VBUSCNTL		0x15
 #define SM5714_CHG_VBUSCNTL_LIMIT	GENMASK(6, 0)
 #define SM5714_CHG_REG_CHGCNTL2		0x18	/* fast charge current */
@@ -64,6 +77,13 @@
 #define SM5714_CHG_WDTCNTL_TMR		GENMASK(2, 1)
 #define SM5714_CHG_WDT_90S		0x2
 #define SM5714_CHG_WDTCNTL_EN		BIT(0)
+#define SM5714_CHG_REG_BSTCNTL1		0x23
+#define SM5714_CHG_BSTCNTL1_OTG_CURRENT	GENMASK(7, 6)
+#define SM5714_CHG_OTG_CURRENT_500MA	0x0
+#define SM5714_CHG_OTG_CURRENT_900MA	0x1
+#define SM5714_CHG_BSTCNTL1_BSTOUT	GENMASK(3, 0)
+#define SM5714_CHG_BSTOUT_4500MV	0x1
+#define SM5714_CHG_BSTOUT_5100MV	0x6
 #define SM5714_CHG_REG_CHGCNTL11	0x46
 #define SM5714_CHG_CHGCNTL11_AICL_TH	GENMASK(7, 6)
 #define SM5714_CHG_AICL_TH_4500MV	0x2
@@ -119,6 +139,12 @@ struct sm5714_chg {
 	bool temp_ok;
 	u8 last_status1;
 	u8 last_status2;
+
+	/* Reverse boost users, protected by lock */
+	bool otg_on;
+	bool torch_on;
+	bool boost_owned;	/* op mode currently set by the arbiter */
+	u8 boost_mode;
 };
 
 static const struct regmap_config sm5714_chg_regmap_config = {
@@ -510,6 +536,214 @@ static void sm5714_chg_manage(struct sm5714_chg *chg, bool vbus)
 	}
 }
 
+static int sm5714_chg_set_boost(struct sm5714_chg *chg, u8 mode, u8 bstout,
+				u8 otg_current)
+{
+	int ret;
+
+	ret = regmap_write(chg->regmap, SM5714_CHG_REG_BSTCNTL1,
+			   FIELD_PREP(SM5714_CHG_BSTCNTL1_OTG_CURRENT, otg_current) |
+			   FIELD_PREP(SM5714_CHG_BSTCNTL1_BSTOUT, bstout));
+	if (ret)
+		return ret;
+
+	return regmap_update_bits(chg->regmap, SM5714_CHG_REG_CNTL2,
+				  SM5714_CHG_CNTL2_OP_MODE, mode);
+}
+
+/*
+ * Pick the operating mode for the current boost users, following the
+ * downstream op-mode table:
+ *   OTG requested             -> USB_OTG, 5.1 V, 900 mA
+ *   torch only, VBUS present  -> CHG_ON_VBUS (torch runs from VBUS)
+ *   torch only, no VBUS       -> FLASH_BOOST, 5.1 V, 900 mA
+ *   no users                  -> CHG_ON_VBUS, 4.5 V, 500 mA (stock default)
+ * The OTG case ignores VBUSPOK, which our own boost output may set; the
+ * Type-C driver only requests VBUS when a sink is attached.
+ *
+ * Called with chg->lock held.
+ */
+static int sm5714_chg_update_boost(struct sm5714_chg *chg)
+{
+	u8 mode, cur_mode, st1;
+	int ret;
+
+	if (!chg->otg_on && !chg->torch_on) {
+		if (!chg->boost_owned)
+			return 0;
+
+		ret = sm5714_chg_set_boost(chg, SM5714_CHG_OP_MODE_CHG_ON_VBUS,
+					   SM5714_CHG_BSTOUT_4500MV,
+					   SM5714_CHG_OTG_CURRENT_500MA);
+		if (ret)
+			return ret;
+
+		chg->boost_owned = false;
+		chg->boost_mode = SM5714_CHG_OP_MODE_CHG_ON_VBUS;
+		/* Let the charging logic re-apply its settings */
+		chg->resync = true;
+		dev_info(chg->dev, "boost off\n");
+		return 0;
+	}
+
+	if (chg->otg_on) {
+		mode = SM5714_CHG_OP_MODE_USB_OTG;
+	} else {
+		ret = sm5714_chg_read(chg, SM5714_CHG_REG_STATUS1, &st1);
+		if (ret)
+			return ret;
+		mode = (st1 & SM5714_CHG_STATUS1_VBUSPOK) ?
+			SM5714_CHG_OP_MODE_CHG_ON_VBUS :
+			SM5714_CHG_OP_MODE_FLASH_BOOST;
+	}
+
+	if (chg->boost_owned && chg->boost_mode == mode)
+		return 0;
+
+	if (mode == SM5714_CHG_OP_MODE_CHG_ON_VBUS) {
+		ret = sm5714_chg_set_boost(chg, mode, SM5714_CHG_BSTOUT_4500MV,
+					   SM5714_CHG_OTG_CURRENT_500MA);
+	} else {
+		ret = sm5714_chg_get_field(chg, SM5714_CHG_REG_CNTL2,
+					   SM5714_CHG_CNTL2_OP_MODE, &cur_mode);
+		if (ret)
+			return ret;
+
+		/*
+		 * fled_set_enable_push_event(): the flash boost is started
+		 * through OTG mode when the boost is not running yet.
+		 */
+		if (mode == SM5714_CHG_OP_MODE_FLASH_BOOST &&
+		    cur_mode != SM5714_CHG_OP_MODE_USB_OTG &&
+		    cur_mode != SM5714_CHG_OP_MODE_FLASH_BOOST) {
+			ret = sm5714_chg_set_boost(chg, SM5714_CHG_OP_MODE_USB_OTG,
+						   SM5714_CHG_BSTOUT_5100MV,
+						   SM5714_CHG_OTG_CURRENT_900MA);
+			if (ret)
+				return ret;
+			usleep_range(2000, 2500);
+		}
+
+		ret = sm5714_chg_set_boost(chg, mode, SM5714_CHG_BSTOUT_5100MV,
+					   SM5714_CHG_OTG_CURRENT_900MA);
+	}
+	if (ret)
+		return ret;
+
+	chg->boost_owned = true;
+	chg->boost_mode = mode;
+	dev_info(chg->dev, "operating mode %u (otg %d, torch %d)\n",
+		 mode, chg->otg_on, chg->torch_on);
+
+	return 0;
+}
+
+/* Called with chg->lock held */
+static void sm5714_chg_check_boost(struct sm5714_chg *chg)
+{
+	u8 st3 = 0;
+
+	if (!chg->boost_owned)
+		return;
+
+	if (chg->otg_on &&
+	    !sm5714_chg_read(chg, SM5714_CHG_REG_STATUS3, &st3) &&
+	    (st3 & SM5714_CHG_STATUS3_OTGFAIL))
+		dev_warn_ratelimited(chg->dev, "OTG boost overcurrent\n");
+
+	/* Torch only: follow VBUS between flash boost and charger mode */
+	if (!chg->otg_on && chg->torch_on)
+		sm5714_chg_update_boost(chg);
+}
+
+/**
+ * sm5714_charger_set_torch_boost() - request power for the flash LED in
+ *	torch mode
+ * @dev: the SM5714 charger device (parent of the flash LED device)
+ * @on: whether the torch is on
+ *
+ * Return: 0 on success or a negative error code.
+ */
+int sm5714_charger_set_torch_boost(struct device *dev, bool on)
+{
+	struct sm5714_chg *chg = dev_get_drvdata(dev);
+	int ret;
+
+	if (!chg)
+		return -ENODEV;
+
+	mutex_lock(&chg->lock);
+	chg->torch_on = on;
+	ret = sm5714_chg_update_boost(chg);
+	if (ret && on) {
+		chg->torch_on = false;
+		sm5714_chg_update_boost(chg);
+	}
+	mutex_unlock(&chg->lock);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(sm5714_charger_set_torch_boost);
+
+static int sm5714_chg_otg_set(struct regulator_dev *rdev, bool on)
+{
+	struct sm5714_chg *chg = rdev_get_drvdata(rdev);
+	int ret;
+
+	mutex_lock(&chg->lock);
+	chg->otg_on = on;
+	ret = sm5714_chg_update_boost(chg);
+	if (ret && on) {
+		chg->otg_on = false;
+		sm5714_chg_update_boost(chg);
+	}
+	mutex_unlock(&chg->lock);
+
+	return ret;
+}
+
+static int sm5714_chg_otg_enable(struct regulator_dev *rdev)
+{
+	return sm5714_chg_otg_set(rdev, true);
+}
+
+static int sm5714_chg_otg_disable(struct regulator_dev *rdev)
+{
+	return sm5714_chg_otg_set(rdev, false);
+}
+
+static int sm5714_chg_otg_is_enabled(struct regulator_dev *rdev)
+{
+	struct sm5714_chg *chg = rdev_get_drvdata(rdev);
+	bool on;
+
+	mutex_lock(&chg->lock);
+	on = chg->otg_on;
+	mutex_unlock(&chg->lock);
+
+	return on;
+}
+
+static const struct regulator_ops sm5714_chg_otg_ops = {
+	.enable = sm5714_chg_otg_enable,
+	.disable = sm5714_chg_otg_disable,
+	.is_enabled = sm5714_chg_otg_is_enabled,
+	.list_voltage = regulator_list_voltage_linear,
+};
+
+/* Stock op-mode table: USB OTG runs at BSTOUT 5.1 V with a 900 mA limit */
+static const struct regulator_desc sm5714_chg_otg_desc = {
+	.name = "sm5714-usb-otg-vbus",
+	.of_match = "usb-otg-vbus-regulator",
+	.type = REGULATOR_VOLTAGE,
+	.owner = THIS_MODULE,
+	.ops = &sm5714_chg_otg_ops,
+	.n_voltages = 1,
+	.min_uV = 5100000,
+	.fixed_uV = 5100000,
+	.enable_time = 10000,
+};
+
 static void sm5714_chg_poll(struct work_struct *work)
 {
 	struct sm5714_chg *chg = container_of(work, struct sm5714_chg,
@@ -525,7 +759,10 @@ static void sm5714_chg_poll(struct work_struct *work)
 		chg->last_status1 = st1;
 		chg->last_status2 = st2;
 
-		sm5714_chg_manage(chg, st1 & SM5714_CHG_STATUS1_VBUSPOK);
+		sm5714_chg_check_boost(chg);
+		/* In OTG mode VBUSPOK comes from our own boost */
+		sm5714_chg_manage(chg, (st1 & SM5714_CHG_STATUS1_VBUSPOK) &&
+				  !chg->otg_on);
 	}
 
 	mutex_unlock(&chg->lock);
@@ -724,6 +961,8 @@ static int sm5714_chg_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
 	struct power_supply_config psy_cfg = {};
+	struct regulator_config reg_cfg = {};
+	struct regulator_dev *rdev;
 	struct sm5714_chg *chg;
 	u8 id;
 	int ret;
@@ -781,6 +1020,18 @@ static int sm5714_chg_probe(struct i2c_client *client)
 
 	queue_delayed_work(system_freezable_wq, &chg->poll_work, 0);
 
+	reg_cfg.dev = dev;
+	reg_cfg.driver_data = chg;
+	rdev = devm_regulator_register(dev, &sm5714_chg_otg_desc, &reg_cfg);
+	if (IS_ERR(rdev))
+		return dev_err_probe(dev, PTR_ERR(rdev),
+				     "failed to register OTG regulator\n");
+
+	/* Flash LED */
+	ret = devm_of_platform_populate(dev);
+	if (ret)
+		return dev_err_probe(dev, ret, "failed to add child devices\n");
+
 	return 0;
 }
 
@@ -791,6 +1042,12 @@ static void sm5714_chg_shutdown(struct i2c_client *client)
 	cancel_delayed_work_sync(&chg->poll_work);
 
 	mutex_lock(&chg->lock);
+	if (chg->boost_owned) {
+		/* Leave no boost running across a reboot */
+		chg->otg_on = false;
+		chg->torch_on = false;
+		sm5714_chg_update_boost(chg);
+	}
 	if (chg->managed) {
 		/* Downstream sm5714_charger_shutdown() */
 		regmap_clear_bits(chg->regmap, SM5714_CHG_REG_CNTL1,

@@ -34,6 +34,50 @@ properties:
       constant-charge-current-max-microamp and charge-term-current-microamp
       are used as charging limits. Without it the charger is only monitored.
 
+  usb-otg-vbus-regulator:
+    type: object
+    description: OTG boost output to VBUS.
+    $ref: /schemas/regulator/regulator.yaml#
+    unevaluatedProperties: false
+
+  led-controller:
+    type: object
+    description:
+      Flash LED current source, powered from the charger's boost. Only
+      torch mode is used.
+    additionalProperties: false
+
+    properties:
+      compatible:
+        const: siliconmitus,sm5714-fled
+
+      flash-gpios:
+        maxItems: 1
+        description: FLASHEN input, held low.
+
+      torch-gpios:
+        maxItems: 1
+        description:
+          TORCHEN input. Without it the torch is switched through the mode
+          register.
+
+      pinctrl-0: true
+      pinctrl-names: true
+
+      led:
+        type: object
+        $ref: /schemas/leds/common.yaml#
+        unevaluatedProperties: false
+
+        properties:
+          led-max-microamp:
+            minimum: 50000
+            maximum: 225000
+
+    required:
+      - compatible
+      - led
+
 required:
   - compatible
   - reg
@@ -42,7 +86,9 @@ unevaluatedProperties: false
 
 examples:
   - |
+    #include <dt-bindings/gpio/gpio.h>
     #include <dt-bindings/interrupt-controller/irq.h>
+    #include <dt-bindings/leds/common.h>
 
     i2c {
       #address-cells = <1>;
@@ -54,5 +100,23 @@ examples:
         interrupt-parent = <&tlmm>;
         interrupts = <84 IRQ_TYPE_LEVEL_LOW>;
         monitored-battery = <&battery>;
+
+        usb-otg-vbus-regulator {
+          regulator-name = "otg_vbus";
+          regulator-min-microvolt = <5100000>;
+          regulator-max-microvolt = <5100000>;
+        };
+
+        led-controller {
+          compatible = "siliconmitus,sm5714-fled";
+          flash-gpios = <&tlmm 88 GPIO_ACTIVE_HIGH>;
+          torch-gpios = <&tlmm 89 GPIO_ACTIVE_HIGH>;
+
+          led {
+            function = LED_FUNCTION_TORCH;
+            color = <LED_COLOR_ID_WHITE>;
+            led-max-microamp = <225000>;
+          };
+        };
       };
     };
