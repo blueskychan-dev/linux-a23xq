@@ -864,6 +864,18 @@ config LEDS_SC27XX_BLTC
 	  This driver can also be built as a module. If so the module will be
 	  called leds-sc27xx-bltc.
 
+config LEDS_SM5714
+	tristate "LED support for the Silicon Mitus SM5714 flash LED"
+	depends on LEDS_CLASS && CHARGER_SM5714
+	depends on OF
+	help
+	  Say Y here to support the flash LED driver of the Silicon Mitus
+	  SM5714 interface PMIC, found in some Samsung Galaxy phones. The LED
+	  is exposed as a torch.
+
+	  This driver can also be built as a module. If so the module will be
+	  called leds-sm5714.
+
 config LEDS_UPBOARD
 	tristate "LED support for the UP board"
 	depends on LEDS_CLASS && MFD_UPBOARD_FPGA
