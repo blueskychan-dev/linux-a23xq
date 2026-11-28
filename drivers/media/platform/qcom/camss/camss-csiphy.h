@@ -105,6 +105,7 @@ struct csiphy_device {
 	struct media_pad pads[MSM_CSIPHY_PADS_NUM];
 	void __iomem *base;
 	void __iomem *base_clk_mux;
+	void __iomem *base_ppi;
 	u32 irq;
 	char irq_name[30];
 	char name[16];

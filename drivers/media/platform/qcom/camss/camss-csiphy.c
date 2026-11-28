@@ -705,6 +705,14 @@ int msm_csiphy_subdev_init_legacy(struct camss *camss,
 		csiphy->base_clk_mux = NULL;
 	}
 
+	/* Optional PPI (CPHY/DPHY to CSID bridge) block of this PHY */
+	if (res->reg[1] && camss->res->version == CAMSS_6375) {
+		csiphy->base_ppi =
+			devm_platform_ioremap_resource_byname(pdev, res->reg[1]);
+		if (IS_ERR(csiphy->base_ppi))
+			return PTR_ERR(csiphy->base_ppi);
+	}
+
 	/* Interrupt */
 
 	ret = platform_get_irq_byname(pdev, res->interrupt[0]);
