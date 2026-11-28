@@ -1201,6 +1201,16 @@ static void tcm_init_work(struct work_struct *work)
 	mutex_lock(&ts->state_lock);
 	ts->in_init = false;
 	mutex_unlock(&ts->state_lock);
+
+	/*
+	 * TDDI: the panel driver resets the chip while powering the display
+	 * on, possibly in the middle of a bring-up. Retry a few times, the
+	 * chip is back in ROM boot mode once the panel sequence is done.
+	 */
+	if (ret && !ts->shutdown && ts->init_failures < 5) {
+		msleep(500);
+		queue_work(system_long_wq, &ts->init_work);
+	}
 }
 
 static void tcm_cleanup(void *data)
