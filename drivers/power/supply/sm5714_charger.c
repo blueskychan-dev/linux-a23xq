@@ -533,7 +533,7 @@ static void sm5714_chg_poll(struct work_struct *work)
 	if (changed)
 		power_supply_changed(chg->psy);
 
-	schedule_delayed_work(&chg->poll_work,
+	queue_delayed_work(system_freezable_wq, &chg->poll_work,
 			      msecs_to_jiffies(SM5714_CHG_POLL_MS));
 }
 
@@ -640,7 +640,7 @@ static int sm5714_chg_set_property(struct power_supply *psy,
 	chg->behaviour_auto = val->intval == POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO;
 	mutex_unlock(&chg->lock);
 
-	mod_delayed_work(system_wq, &chg->poll_work, 0);
+	mod_delayed_work(system_freezable_wq, &chg->poll_work, 0);
 
 	return 0;
 }
@@ -779,7 +779,7 @@ static int sm5714_chg_probe(struct i2c_client *client)
 	if (ret)
 		return ret;
 
-	schedule_delayed_work(&chg->poll_work, 0);
+	queue_delayed_work(system_freezable_wq, &chg->poll_work, 0);
 
 	return 0;
 }
@@ -809,7 +809,7 @@ static int sm5714_chg_resume(struct device *dev)
 {
 	struct sm5714_chg *chg = dev_get_drvdata(dev);
 
-	mod_delayed_work(system_wq, &chg->poll_work, 0);
+	mod_delayed_work(system_freezable_wq, &chg->poll_work, 0);
 
 	return 0;
 }
