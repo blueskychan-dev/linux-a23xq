@@ -19,9 +19,16 @@ description: |
 
 properties:
   compatible:
-    enum:
-      - qcom,sm6115-lpassaudiocc
-      - qcom,sm6115-lpasscc
+    oneOf:
+      - enum:
+          - qcom,sm6115-lpassaudiocc
+          - qcom,sm6115-lpasscc
+      - items:
+          - const: qcom,sm6375-lpassaudiocc
+          - const: qcom,sm6115-lpassaudiocc
+      - items:
+          - const: qcom,sm6375-lpasscc
+          - const: qcom,sm6115-lpasscc
 
   reg:
     maxItems: 1
