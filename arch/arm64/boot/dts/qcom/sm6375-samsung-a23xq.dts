@@ -86,6 +86,14 @@
 			stride = <(1080 * 4)>;
 			format = "a8r8g8b8";
 
+			/*
+			 * The display runs from the bootloader's setup with no driver
+			 * voting for its rail: hold VDDCX so that rpmpd's sync_state
+			 * doesn't drop it under the running MDP/DSI (the panel blinks).
+			 */
+			power-domains = <&rpmpd SM6375_VDDCX>;
+			required-opps = <&rpmpd_opp_nom>;
+
 			/* Keep the display running: no panel driver yet */
 			clocks = <&gcc GCC_DISP_AHB_CLK>,
 				 <&gcc GCC_DISP_HF_AXI_CLK>,
@@ -202,6 +210,15 @@
  */
 &dispcc {
 	status = "disabled";
+};
+
+/*
+ * REFGEN is the DSI PHY reference. Nothing claims it while the display runs
+ * on the bootloader setup, so the regulator core turned it off at
+ * late_initcall time and the panel started blinking.
+ */
+&refgen {
+	regulator-always-on;
 };
 
 &gpi_dma0 {
