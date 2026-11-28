@@ -56,6 +56,7 @@ properties:
           - qcom,sm8250-sndcard
           - qcom,sm8450-sndcard
           - qcom,x1e80100-sndcard
+          - samsung,a23xq-sndcard
           - thundercomm,qcs6490-rubikpi3-sndcard
 
   audio-routing:
