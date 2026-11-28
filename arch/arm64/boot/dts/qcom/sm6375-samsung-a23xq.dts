@@ -13,6 +13,8 @@
 
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/sound/qcom,q6asm.h>
+#include <dt-bindings/sound/qcom,q6dsp-lpass-ports.h>
 #include "sm6375.dtsi"
 #include "pm6125.dtsi"
 #include "pmk8350.dtsi"
@@ -116,6 +118,143 @@
 			debounce-interval = <15>;
 			linux,can-disable;
 			wakeup-source;
+		};
+	};
+
+	/*
+	 * WCD9370 headphone/earpiece/mic codec, from the stock wcd937x-codec
+	 * node (bolero-cdc). Supplies: cdc-vdd-rxtx and cdc-vddpx = L9A,
+	 * cdc-vdd-buck = L14A (all 1.8 V requests in stock); the stock
+	 * cdc-vdd-mic-bias-supply is empty, the micbiases are generated
+	 * internally. Reset is GPIO83 (wcd937x_reset_active drives it high).
+	 */
+	wcd937x: audio-codec {
+		compatible = "qcom,wcd9370-codec";
+
+		pinctrl-0 = <&wcd_reset_default>;
+		pinctrl-names = "default";
+
+		reset-gpios = <&tlmm 83 GPIO_ACTIVE_LOW>;
+
+		vdd-buck-supply = <&pm6125_l14>;
+		vdd-rxtx-supply = <&pm6125_l9>;
+		vdd-px-supply = <&pm6125_l9>;
+
+		/* qcom,cdc-micbias1/2/3-mv = 1800/2800/1800 */
+		qcom,micbias1-microvolt = <1800000>;
+		qcom,micbias2-microvolt = <2800000>;
+		qcom,micbias3-microvolt = <1800000>;
+		/* Required by the binding, WCD9370 has no MIC BIAS4 */
+		qcom,micbias4-microvolt = <1800000>;
+
+		/*
+		 * Stock mbhc-button-thres, first cell of each pair (the second
+		 * one is only used by the factory kernel), in mV.
+		 */
+		qcom,mbhc-buttons-vthreshold-microvolt = <13000 88000 138000 225000
+							  450000 620000 620000 620000>;
+
+		qcom,rx-device = <&wcd937x_rx>;
+		qcom,tx-device = <&wcd937x_tx>;
+
+		#sound-dai-cells = <1>;
+	};
+
+	/*
+	 * Topology from the stock holi-asoc-snd node and the stock
+	 * mixer_paths: the speaker is the TAS256x on primary MI2S (LPI I2S1),
+	 * the earpiece (EAR) and the headset jack are on the WCD937x, behind
+	 * the RX macro (RX_CODEC_DMA_RX_0). The three analog mics go through
+	 * the WCD937x ADCs, the TX SoundWire master in the VA macro and the TX
+	 * macro decimators (TX_CODEC_DMA_TX_3): main mic AMIC1/ADC1, headset
+	 * mic AMIC2/ADC2 (INP2), second mic AMIC3/ADC2 (INP3).
+	 */
+	sound {
+		compatible = "samsung,a23xq-sndcard";
+		model = "Samsung-A23-5G";
+
+		pinctrl-0 = <&lpass_i2s1_active>;
+		pinctrl-names = "default";
+
+		/* Stock qcom,audio-routing, with the mainline widget names */
+		audio-routing = "AMIC1", "MIC BIAS1",
+				"AMIC2", "MIC BIAS2",
+				"AMIC3", "MIC BIAS3",
+				"IN1_HPHL", "HPHL_OUT",
+				"IN2_HPHR", "HPHR_OUT",
+				"TX SWR_INPUT0", "ADC1_OUTPUT",
+				"TX SWR_INPUT4", "ADC2_OUTPUT";
+
+		mm1-dai-link {
+			link-name = "MultiMedia1";
+
+			cpu {
+				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA1>;
+			};
+		};
+
+		mm2-dai-link {
+			link-name = "MultiMedia2";
+
+			cpu {
+				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA2>;
+			};
+		};
+
+		mm3-dai-link {
+			link-name = "MultiMedia3";
+
+			cpu {
+				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA3>;
+			};
+		};
+
+		speaker-dai-link {
+			link-name = "Speaker Playback";
+
+			cpu {
+				sound-dai = <&q6afedai PRIMARY_MI2S_RX>;
+			};
+
+			platform {
+				sound-dai = <&q6routing>;
+			};
+
+			codec {
+				sound-dai = <&speaker_amp>;
+			};
+		};
+
+		wcd-playback-dai-link {
+			link-name = "WCD Playback";
+
+			cpu {
+				sound-dai = <&q6afedai RX_CODEC_DMA_RX_0>;
+			};
+
+			platform {
+				sound-dai = <&q6routing>;
+			};
+
+			codec {
+				sound-dai = <&wcd937x 0>, <&swr1 0>, <&rxmacro 0>;
+			};
+		};
+
+		wcd-capture-dai-link {
+			link-name = "WCD Capture";
+
+			cpu {
+				sound-dai = <&q6afedai TX_CODEC_DMA_TX_3>;
+			};
+
+			platform {
+				sound-dai = <&q6routing>;
+			};
+
+			codec {
+				sound-dai = <&wcd937x 1>, <&swr0 0>, <&txmacro 0>;
+			};
 		};
 	};
 
@@ -297,6 +436,34 @@
 	status = "okay";
 };
 
+&i2c10 {
+	/* qcom,clk-freq-out = 1 MHz in the stock qupv3_se10_i2c */
+	clock-frequency = <1000000>;
+
+	status = "okay";
+
+	/*
+	 * TI TAS2562/TAS2564 mono speaker amplifier (stock tas256x@4c,
+	 * ti,channels = 1). The downstream driver tells the two apart by the
+	 * chip ID at runtime; the mainline tas2562 driver handles both the
+	 * same way. ti,reset-gpio (GPIO6) is the active-high SDZ pin, the
+	 * IRQZ pin is GPIO52 (requested falling edge downstream).
+	 * The PM8008 camera PMICs at 0x8/0x9 on this bus are not described.
+	 */
+	speaker_amp: audio-codec@4c {
+		compatible = "ti,tas2562";
+		reg = <0x4c>;
+
+		shutdown-gpios = <&tlmm 6 GPIO_ACTIVE_HIGH>;
+		interrupts-extended = <&tlmm 52 IRQ_TYPE_EDGE_FALLING>;
+
+		pinctrl-0 = <&speaker_amp_default>;
+		pinctrl-names = "default";
+
+		#sound-dai-cells = <0>;
+	};
+};
+
 &gpu_zap_shader {
 	firmware-name = "qcom/sm6375/samsung/a23xq/a615_zap.mbn";
 };
@@ -307,6 +474,18 @@
  */
 &ipa {
 	firmware-name = "qcom/sm6375/samsung/a23xq/ipa_fws.mbn";
+	status = "okay";
+};
+
+&lpass_audiocc {
+	status = "okay";
+};
+
+&lpass_tlmm {
+	status = "okay";
+};
+
+&lpasscc {
 	status = "okay";
 };
 
@@ -375,6 +554,14 @@
 &pon_resin {
 	linux,code = <KEY_VOLUMEDOWN>;
 	status = "okay";
+};
+
+&q6afedai {
+	/* Stock qcom,msm-dai-q6-mi2s-prim-rx: qcom,msm-mi2s-lines = <1> (SD0) */
+	dai@16 {
+		reg = <PRIMARY_MI2S_RX>;
+		qcom,sd-lines = <0>;
+	};
 };
 
 &qup_i2c8_default {
@@ -626,6 +813,10 @@
 	};
 };
 
+&rxmacro {
+	status = "okay";
+};
+
 /*
  * Touchscreen: TD4375 TDDI on QUP SE2 (stock: qupv3_se2_spi@4a88000, device
  * ovt_tcm@1). All stock chip selects are the GPIO57 cs-gpio, and the stock
@@ -661,6 +852,52 @@
 		spi-max-frequency = <7000000>;
 		spi-cpha;
 		spi-cpol;
+	};
+};
+
+/*
+ * WCD9370 SoundWire slaves. Stock reg <0x0a 0x1170223/4> is the downstream
+ * byte order of SoundWire ID 0x0217:0x010a version 2, unique ID 3 (TX) and
+ * 4 (RX). Port and channel maps from the stock wcd937x-codec
+ * qcom,rx_swr_ch_map / qcom,tx_swr_ch_map and the master
+ * qcom,swr-port-mapping tables.
+ */
+&swr0 {
+	status = "okay";
+
+	wcd937x_tx: codec@0,3 {
+		compatible = "sdw20217010a00";
+		reg = <0 3>;
+
+		/*
+		 * WCD9370 TX1 (ADC1)        <=> VA_TX SWR port 1 (SWRM_TX1)
+		 * WCD9370 TX2 (ADC2, ADC3)  <=> VA_TX SWR port 2 (SWRM_TX2)
+		 * WCD9370 TX3 (DMIC0/1/MBHC), TX4 (DMIC2-5) <=> port 3
+		 * (no DMICs on this board).
+		 */
+		qcom,tx-port-mapping = <1 2 3 3>;
+
+		/*
+		 * adc1, adc2, adc3, dmic0, dmic1, mbhc, dmic2..dmic7.
+		 * ADC1 CH1, ADC2 CH1, ADC3 CH2 from stock, rest as on
+		 * other WCD9370 boards.
+		 */
+		qcom,tx-channel-mapping = /bits/ 8 <1 1 2 1 2 3 3 4 1 2 3 4>;
+	};
+};
+
+&swr1 {
+	status = "okay";
+
+	wcd937x_rx: codec@0,4 {
+		compatible = "sdw20217010a00";
+		reg = <0 4>;
+
+		/* HPH, CLSH, COMP, LO, DSD <=> RX SWR ports 1-5 */
+		qcom,rx-port-mapping = <1 2 3 4 5>;
+
+		/* hph_l, hph_r, clsh, comp_l, comp_r, lo, dsd_r, dsd_l */
+		qcom,rx-channel-mapping = /bits/ 8 <1 2 1 1 2 1 1 2>;
 	};
 };
 
@@ -709,6 +946,24 @@
 		function = "gpio";
 		bias-disable;
 	};
+
+	/* Stock tas25xx_gpio_default: SDZ and IRQZ */
+	speaker_amp_default: speaker-amp-default-state {
+		pins = "gpio6", "gpio52";
+		function = "gpio";
+		bias-disable;
+	};
+
+	/* Stock wcd937x_reset_active */
+	wcd_reset_default: wcd-reset-default-state {
+		pins = "gpio83";
+		function = "gpio";
+		drive-strength = <16>;
+	};
+};
+
+&txmacro {
+	status = "okay";
 };
 
 &uart1 {
@@ -771,6 +1026,10 @@
 	vdda-pll-supply = <&pm6125_l7>;
 	vdda18-supply = <&pm6125_l10>;
 	vdda33-supply = <&pmr735a_l7>;
+	status = "okay";
+};
+
+&vamacro {
 	status = "okay";
 };
 
