@@ -123,6 +123,81 @@
 	};
 
 	/*
+	 * Bit-banged I2C to the S2MPB03 camera PMIC (stock i2c@30: i2c-gpio on
+	 * GPIO48/49, 2 us delay, s2mpb03_pmic@56). The LDO voltages are the
+	 * fixed values of the stock regulator nodes; the comments list the stock
+	 * cam-sensor consumers.
+	 */
+	i2c-cam {
+		compatible = "i2c-gpio";
+		sda-gpios = <&tlmm 48 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		scl-gpios = <&tlmm 49 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		i2c-gpio,delay-us = <2>;
+
+		pinctrl-0 = <&cam_pmic_i2c_default>;
+		pinctrl-names = "default";
+
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		pmic@56 {
+			compatible = "samsung,s2mpb03";
+			reg = <0x56>;
+
+			regulators {
+				/* Rear wide (cam-sensor@0) cam_vdig */
+				vreg_cam_l1: ldo1 {
+					regulator-name = "cam_s2mpb03_l1";
+					regulator-min-microvolt = <1050000>;
+					regulator-max-microvolt = <1050000>;
+				};
+
+				/* Front (cam-sensor@1/@13) cam_vdig */
+				vreg_cam_l2: ldo2 {
+					regulator-name = "cam_s2mpb03_l2";
+					regulator-min-microvolt = <1200000>;
+					regulator-max-microvolt = <1200000>;
+				};
+
+				/* cam_vio of every camera module */
+				vreg_cam_l3: ldo3 {
+					regulator-name = "cam_s2mpb03_l3";
+					regulator-min-microvolt = <1800000>;
+					regulator-max-microvolt = <1800000>;
+				};
+
+				/* Rear ultra wide (cam-sensor@2) cam_vdig */
+				vreg_cam_l4: ldo4 {
+					regulator-name = "cam_s2mpb03_l4";
+					regulator-min-microvolt = <1200000>;
+					regulator-max-microvolt = <1200000>;
+				};
+
+				/* Rear wide cam_vana */
+				vreg_cam_l5: ldo5 {
+					regulator-name = "cam_s2mpb03_l5";
+					regulator-min-microvolt = <2800000>;
+					regulator-max-microvolt = <2800000>;
+				};
+
+				/* Front cam_vana */
+				vreg_cam_l6: ldo6 {
+					regulator-name = "cam_s2mpb03_l6";
+					regulator-min-microvolt = <2800000>;
+					regulator-max-microvolt = <2800000>;
+				};
+
+				/* Rear wide cam_vaf (AF actuator) */
+				vreg_cam_l7: ldo7 {
+					regulator-name = "cam_s2mpb03_l7";
+					regulator-min-microvolt = <2800000>;
+					regulator-max-microvolt = <2800000>;
+				};
+			};
+		};
+	};
+
+	/*
 	 * WCD9370 headphone/earpiece/mic codec, from the stock wcd937x-codec
 	 * node (bolero-cdc). Supplies: cdc-vdd-rxtx and cdc-vddpx = L9A,
 	 * cdc-vdd-buck = L14A (all 1.8 V requests in stock); the stock
@@ -445,6 +520,107 @@
  */
 &refgen {
 	regulator-always-on;
+};
+
+&camss {
+	vdd-csiphy-0p9-supply = <&pm6125_l7>;
+	vdd-csiphy-1p2-supply = <&pm6125_l4>;
+
+	status = "okay";
+
+	ports {
+		/* Rear wide camera, stock cam-sensor@0 csiphy-sd-index = 0 */
+		port@0 {
+			csiphy0_ep: endpoint {
+				clock-lanes = <7>;
+				data-lanes = <0 1 2 3>;
+				remote-endpoint = <&cam_wide_ep>;
+			};
+		};
+
+		/* Front camera, stock cam-sensor@1 csiphy-sd-index = 3 */
+		port@3 {
+			csiphy3_ep: endpoint {
+				clock-lanes = <7>;
+				data-lanes = <0 1 2 3>;
+				remote-endpoint = <&cam_front_ep>;
+			};
+		};
+	};
+};
+
+&cci {
+	status = "okay";
+};
+
+/* Stock cam-sensor@0: cci-master 0, slave-addr 0x5a (8 bit) */
+&cci_i2c0 {
+	camera@2d {
+		compatible = "samsung,s5kjn1";
+		reg = <0x2d>;
+
+		/*
+		 * Stock runs MCLK0 at 19.2 MHz; the mainline driver only has
+		 * register tables for a 24 MHz input clock.
+		 */
+		clocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
+		assigned-clocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
+		assigned-clock-rates = <24000000>;
+
+		reset-gpios = <&tlmm 34 GPIO_ACTIVE_LOW>;
+
+		pinctrl-0 = <&cam_mclk0_default>, <&cam_wide_reset_default>;
+		pinctrl-names = "default";
+
+		vddd-supply = <&vreg_cam_l1>;
+		vdda-supply = <&vreg_cam_l5>;
+		vddio-supply = <&vreg_cam_l3>;
+		afvdd-supply = <&vreg_cam_l7>;
+
+		orientation = <1>;
+		rotation = <90>;
+
+		port {
+			cam_wide_ep: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <700000000>;
+				remote-endpoint = <&csiphy0_ep>;
+			};
+		};
+	};
+};
+
+/*
+ * Stock cam-sensor@1 (GC08A3) and @13 (SR846D, second source) share this
+ * slot: cci-master 1, slave-addr 0x62 (8 bit), MCLK4 on GPIO33. Only the
+ * GC08A3 has a mainline driver; on SR846D units its chip ID check fails.
+ */
+&cci_i2c1 {
+	camera@31 {
+		compatible = "galaxycore,gc08a3";
+		reg = <0x31>;
+
+		clocks = <&gcc GCC_CAMSS_MCLK4_CLK>;
+		assigned-clocks = <&gcc GCC_CAMSS_MCLK4_CLK>;
+		assigned-clock-rates = <24000000>;
+
+		reset-gpios = <&tlmm 38 GPIO_ACTIVE_LOW>;
+
+		pinctrl-0 = <&cam_mclk4_default>, <&cam_front_reset_default>;
+		pinctrl-names = "default";
+
+		dvdd-supply = <&vreg_cam_l2>;
+		avdd-supply = <&vreg_cam_l6>;
+		dovdd-supply = <&vreg_cam_l3>;
+
+		port {
+			cam_front_ep: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <336000000>;
+				remote-endpoint = <&csiphy3_ep>;
+			};
+		};
+	};
 };
 
 &gpi_dma0 {
@@ -957,6 +1133,30 @@
 &tlmm {
 	/* Secure SPI for the fingerprint sensor, owned by TrustZone */
 	gpio-reserved-ranges = <13 4>;
+
+	/* Stock fcam_rst_active */
+	cam_front_reset_default: cam-front-reset-default-state {
+		pins = "gpio38";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	/* Stock gpio_i2c_0_sda_default / gpio_i2c_0_scl_default */
+	cam_pmic_i2c_default: cam-pmic-i2c-default-state {
+		pins = "gpio48", "gpio49";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	/* Stock rcam1_rst_active */
+	cam_wide_reset_default: cam-wide-reset-default-state {
+		pins = "gpio34";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
 
 	/* stock ovt_tsp_int_on */
 	ts_int_default: ts-int-default-state {
