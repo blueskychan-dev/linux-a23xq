@@ -171,6 +171,7 @@ struct tcm_ts {
 	struct gpio_desc *reset_gpio;
 	const char *fw_name;
 	struct work_struct init_work;
+	unsigned int init_failures;
 	bool shutdown;
 
 	/* read side, only used from the IRQ thread */
@@ -251,6 +252,42 @@ static int tcm_spi_read(struct tcm_ts *ts, u8 *buf, unsigned int len)
 	return spi_sync_transfer(ts->spi, &xfer, 1);
 }
 
+/*
+ * Write a buffer of any length as one SPI message (CS held throughout).
+ * GPI DMA (QUP in GSI mode) takes a single scatterlist entry per transfer, so
+ * long buffers (the >100k ROMBOOT download, possibly vmalloc'ed) are split
+ * into transfers that never cross a page boundary.
+ */
+static int tcm_spi_write(struct tcm_ts *ts, const u8 *buf, unsigned int len)
+{
+	struct spi_transfer *xfers;
+	struct spi_message msg;
+	unsigned int i, n, nr = 0, off = 0;
+	int ret;
+
+	if (len <= PAGE_SIZE - offset_in_page(buf))
+		return spi_write(ts->spi, buf, len);
+
+	nr = DIV_ROUND_UP(offset_in_page(buf) + len, PAGE_SIZE);
+	xfers = kcalloc(nr, sizeof(*xfers), GFP_KERNEL);
+	if (!xfers)
+		return -ENOMEM;
+
+	spi_message_init(&msg);
+	for (i = 0; off < len; i++) {
+		n = min_t(unsigned int, len - off,
+			  PAGE_SIZE - offset_in_page(buf + off));
+		xfers[i].tx_buf = buf + off;
+		xfers[i].len = n;
+		spi_message_add_tail(&xfers[i], &msg);
+		off += n;
+	}
+
+	ret = spi_sync(ts->spi, &msg);
+	kfree(xfers);
+	return ret;
+}
+
 static bool tcm_cmd_completed_by_identify(u8 cmd)
 {
 	switch (cmd) {
@@ -307,7 +344,7 @@ static void tcm_handle_identify(struct tcm_ts *ts, const u8 *payload,
 		}
 	}
 	complete(&ts->id_done);
-	requeue = !ts->in_init;
+	requeue = !ts->in_init && ts->init_failures < 5;
 	mutex_unlock(&ts->state_lock);
 
 	/* Spontaneous identify: the controller was reset, bring it up again */
@@ -512,7 +549,7 @@ static void tcm_dispatch(struct tcm_ts *ts, u8 code, const u8 *payload,
 		break;
 	case TCM_REPORT_HDL_ROMBOOT:
 		mutex_lock(&ts->state_lock);
-		requeue = !ts->in_init;
+		requeue = !ts->in_init && ts->init_failures < 5;
 		mutex_unlock(&ts->state_lock);
 		if (requeue && !ts->shutdown)
 			queue_work(system_long_wq, &ts->init_work);
@@ -669,7 +706,7 @@ static int tcm_command(struct tcm_ts *ts, u8 cmd, const u8 *payload,
 			memcpy(&wbuf[1], &payload[done - 2], n);
 		}
 
-		ret = spi_write(ts->spi, wbuf, n + 1);
+		ret = tcm_spi_write(ts, wbuf, n + 1);
 		if (ret)
 			break;
 
@@ -682,9 +719,15 @@ static int tcm_command(struct tcm_ts *ts, u8 cmd, const u8 *payload,
 
 	if (!ret && !wait_for_completion_timeout(&ts->resp_done,
 						 msecs_to_jiffies(timeout_ms))) {
+		u8 dbg[16];
+
 		dev_err(ts->dev, "timed out waiting for response to 0x%02x\n",
 			cmd);
 		ret = -ETIMEDOUT;
+		mutex_lock(&ts->xfer_lock);
+		if (!tcm_spi_read(ts, dbg, sizeof(dbg)))
+			dev_info(ts->dev, "raw after timeout: %16ph\n", dbg);
+		mutex_unlock(&ts->xfer_lock);
 	}
 
 	mutex_lock(&ts->state_lock);
@@ -1152,6 +1195,7 @@ static void tcm_init_work(struct work_struct *work)
 	ret = tcm_bringup(ts);
 	if (ret && !ts->shutdown)
 		dev_err(ts->dev, "failed to bring up controller: %d\n", ret);
+	ts->init_failures = ret ? ts->init_failures + 1 : 0;
 
 	mutex_lock(&ts->state_lock);
 	ts->in_init = false;
