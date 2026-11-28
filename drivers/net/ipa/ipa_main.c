@@ -669,6 +669,10 @@ static const struct of_device_id ipa_match[] = {
 		.data		= &ipa_data_v4_11,
 	},
 	{
+		.compatible	= "qcom,sm6375-ipa",
+		.data		= &ipa_data_v4_11_sm6375,
+	},
+	{
 		.compatible	= "qcom,sdx65-ipa",
 		.data		= &ipa_data_v5_0,
 	},
