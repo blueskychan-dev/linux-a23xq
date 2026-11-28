@@ -259,7 +259,8 @@ static const struct va_macro_data sc7280_va_data = {
  */
 static const struct va_macro_data sm6375_va_data = {
 	.has_swr_master = true,
-	.has_npl_clk = true,
+	/* downstream bolero 2.1 clocks VA and its SoundWire from TX_CORE_CLK only */
+	.has_npl_clk = false,
 	.version = LPASS_CODEC_VERSION_2_1,
 };
 

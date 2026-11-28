@@ -2223,15 +2223,13 @@
 		};
 
 		vamacro: codec@a730000 {
-			compatible = "qcom,sm6375-lpass-va-macro", "qcom,sm6115-lpass-va-macro";
+			compatible = "qcom,sm6375-lpass-va-macro";
 			reg = <0x0 0x0a730000 0x0 0x1000>;
 
 			clocks = <&q6afecc LPASS_CLK_ID_TX_CORE_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
-				 <&q6afecc LPASS_HW_DCODEC_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
-				 <&q6afecc LPASS_CLK_ID_TX_CORE_NPL_MCLK LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
+				 <&q6afecc LPASS_HW_DCODEC_VOTE LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
 			clock-names = "mclk",
-				      "dcodec",
-				      "npl";
+				      "dcodec";
 
 			/* Stock qcom,va-dmic-sample-rate */
 			qcom,dmic-sample-rate = <600000>;
