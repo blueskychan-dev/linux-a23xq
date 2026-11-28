@@ -155,6 +155,21 @@
 		qcom,mbhc-buttons-vthreshold-microvolt = <13000 88000 138000 225000
 							  450000 620000 620000 620000>;
 
+		/*
+		 * The stock sound node has no qcom,msm-mbhc-hs-mic-max/min-
+		 * threshold-mv, so the Samsung wcd-mbhc-adc.c defaults apply:
+		 * 1700 mV (headset) and 641 mV (headphone), both given for a
+		 * 2800 mV MBHC bias, which is MIC BIAS2 here.
+		 */
+		qcom,mbhc-headset-vthreshold-microvolt = <1700000>;
+		qcom,mbhc-headphone-vthreshold-microvolt = <641000>;
+
+		/*
+		 * qcom,msm-mbhc-hphl-swh = <1> and qcom,msm-mbhc-gnd-swh = <1>
+		 * in stock: both jack switches are normally open, which is
+		 * the binding default (no *-normally-closed properties).
+		 */
+
 		qcom,rx-device = <&wcd937x_rx>;
 		qcom,tx-device = <&wcd937x_tx>;
 
