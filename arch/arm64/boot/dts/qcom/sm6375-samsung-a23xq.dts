@@ -329,6 +329,24 @@
 		pinctrl-names = "default";
 	};
 
+	/*
+	 * 1.8 V load switch for the sensors wired to the ADSP's SSC
+	 * (accelerometer, magnetometer). Downstream drives TLMM GPIO93 high
+	 * before authenticating the ADSP and low on shutdown (stock pil_lpass
+	 * qcom,sensor-1p8-en, subsys-pil-tz.c); keep it on while Linux runs.
+	 */
+	sensor_1p8: sensor-1p8-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "sensor_1p8";
+		gpio = <&tlmm 93 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+		regulator-always-on;
+
+		pinctrl-0 = <&sensor_1p8_en_default>;
+		pinctrl-names = "default";
+	};
+
 	/* Coin DC motor (stock samsung,dc_vibrator: dc_vib,gpio_en = tlmm 100) */
 	vibrator {
 		compatible = "gpio-vibrator";
@@ -985,6 +1003,13 @@
 	/* Stock tas25xx_gpio_default: SDZ and IRQZ */
 	speaker_amp_default: speaker-amp-default-state {
 		pins = "gpio6", "gpio52";
+		function = "gpio";
+		bias-disable;
+	};
+
+	/* No stock pinctrl state; downstream only drives it as an output */
+	sensor_1p8_en_default: sensor-1p8-en-default-state {
+		pins = "gpio93";
 		function = "gpio";
 		bias-disable;
 	};
