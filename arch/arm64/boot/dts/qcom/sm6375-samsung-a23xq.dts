@@ -561,6 +561,7 @@
  * reset line.
  */
 &cci_i2c0 {
+	/* Stock qcom,actuator@0xC: slave-addr 0x18 (8 bit), "dw9825a" in CamX */
 	camera@23 {
 		compatible = "hynix,hi5021";
 		reg = <0x23>;
@@ -579,6 +580,8 @@
 		vdda-supply = <&vreg_cam_l5>;
 		vddio-supply = <&vreg_cam_l3>;
 		afvdd-supply = <&vreg_cam_l7>;
+
+		lens-focus = <&cam_wide_af>;
 
 		/* Stock roll is 90, but the image comes out upside down with that */
 		orientation = <1>;
@@ -639,6 +642,24 @@
 	status = "okay";
 };
 
+
+&i2c0 {
+	status = "okay";
+
+	/*
+	 * Rear wide camera AF actuator (stock qcom,actuator@0xC). It is on this
+	 * QUP bus, not on the CCI bus with the sensor. The NFC controller (0x28)
+	 * and the KTZ8864B backlight bias (0x11) share the bus and are not
+	 * described.
+	 */
+	cam_wide_af: actuator@c {
+		compatible = "dongwoon,dw9825a";
+		reg = <0x0c>;
+
+		vdd-supply = <&vreg_cam_l7>;
+		vio-supply = <&vreg_cam_l3>;
+	};
+};
 &i2c8 {
 	/* 400 kHz, qcom,clk-freq-out in the stock DT */
 	clock-frequency = <400000>;
