@@ -580,8 +580,9 @@
 		vddio-supply = <&vreg_cam_l3>;
 		afvdd-supply = <&vreg_cam_l7>;
 
+		/* Stock roll is 90, but the image comes out upside down with that */
 		orientation = <1>;
-		rotation = <90>;
+		rotation = <270>;
 
 		port {
 			cam_wide_ep: endpoint {
