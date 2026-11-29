@@ -164,6 +164,15 @@ static int csiphy_set_clock_rates_legacy(struct csiphy_device *csiphy)
 				if (min_rate < clock->freq[j])
 					break;
 
+			/*
+			 * The timer clock only times the PHY settle/term
+			 * counts and doesn't have to follow the lane rate:
+			 * run it at its highest rate instead of refusing
+			 * fast links (as the downstream driver does).
+			 */
+			if (j == clock->nfreqs && strstr(clock->name, "timer"))
+				j = clock->nfreqs - 1;
+
 			if (j == clock->nfreqs) {
 				dev_err(dev,
 					"Pixel clock is too high for CSIPHY\n");
