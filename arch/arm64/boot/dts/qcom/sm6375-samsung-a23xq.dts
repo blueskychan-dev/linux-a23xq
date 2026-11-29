@@ -614,6 +614,10 @@
 		avdd-supply = <&vreg_cam_l6>;
 		dovdd-supply = <&vreg_cam_l3>;
 
+		/* Stock sensor-position-roll = 270 */
+		orientation = <0>;
+		rotation = <270>;
+
 		port {
 			cam_front_ep: endpoint {
 				data-lanes = <1 2 3 4>;
