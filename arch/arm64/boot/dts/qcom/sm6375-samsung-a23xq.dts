@@ -616,9 +616,9 @@
 		avdd-supply = <&vreg_cam_l6>;
 		dovdd-supply = <&vreg_cam_l3>;
 
-		/* Stock sensor-position-roll = 270 */
+		/* Stock roll is 270, but the image comes out upside down with that */
 		orientation = <0>;
-		rotation = <270>;
+		rotation = <90>;
 
 		port {
 			cam_front_ep: endpoint {
