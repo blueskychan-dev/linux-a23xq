@@ -554,19 +554,21 @@
 	status = "okay";
 };
 
-/* Stock cam-sensor@0: cci-master 0, slave-addr 0x5a (8 bit) */
+/*
+ * Stock cam-sensor@0: cci-master 0. This unit has an SK Hynix HI5021
+ * (slave-addr 0x46 in 8 bit). Some units ship a Samsung S5KJN1 in this
+ * slot instead, at 0x2d (0x5a in 8 bit), on the same supplies, MCLK and
+ * reset line.
+ */
 &cci_i2c0 {
-	camera@2d {
-		compatible = "samsung,s5kjn1";
-		reg = <0x2d>;
+	camera@23 {
+		compatible = "hynix,hi5021";
+		reg = <0x23>;
 
-		/*
-		 * Stock runs MCLK0 at 19.2 MHz; the mainline driver only has
-		 * register tables for a 24 MHz input clock.
-		 */
+		/* The stock register tables assume a 19.2 MHz MCLK */
 		clocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
 		assigned-clocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
-		assigned-clock-rates = <24000000>;
+		assigned-clock-rates = <19200000>;
 
 		reset-gpios = <&tlmm 34 GPIO_ACTIVE_LOW>;
 
@@ -584,7 +586,7 @@
 		port {
 			cam_wide_ep: endpoint {
 				data-lanes = <1 2 3 4>;
-				link-frequencies = /bits/ 64 <700000000>;
+				link-frequencies = /bits/ 64 <1152000000>;
 				remote-endpoint = <&csiphy0_ep>;
 			};
 		};
