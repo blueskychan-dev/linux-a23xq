@@ -83,6 +83,7 @@
 struct sm5714_typec {
 	struct device *dev;
 	struct regmap *regmap;
+	struct regmap *muic;
 	struct regulator *vbus;
 	struct usb_role_switch *role_sw;
 	struct typec_capability cap;
@@ -100,6 +101,33 @@ static const struct regmap_config sm5714_typec_regmap_config = {
 	.val_bits = 8,
 	.max_register = 0xff,
 };
+
+/*
+ * The SM5714 MUIC (I2C 0x25, same chip) switches the connector D+/D- lines
+ * onto the SoC. In automatic mode it only closes the switch after detecting
+ * a USB host by BC1.2, which needs VBUS coming in, so it stays open when we
+ * source VBUS ourselves. Force the USB path while we are the host.
+ */
+#define SM5714_MUIC_ADDR		0x25
+#define SM5714_MUIC_REG_MANUAL_SW	0x06
+#define SM5714_MUIC_MANSW_MANUAL	BIT(7)
+#define SM5714_MUIC_MANSW_USB		(0x1 << 3 | 0x1)
+
+static void sm5714_typec_set_muic(struct sm5714_typec *sm, enum usb_role role)
+{
+	unsigned int val = 0;
+	int ret;
+
+	if (!sm->muic)
+		return;
+
+	if (role == USB_ROLE_HOST)
+		val = SM5714_MUIC_MANSW_MANUAL | SM5714_MUIC_MANSW_USB;
+
+	ret = regmap_write(sm->muic, SM5714_MUIC_REG_MANUAL_SW, val);
+	if (ret)
+		dev_warn(sm->dev, "failed to set the MUIC switch: %d\n", ret);
+}
 
 static u8 sm5714_typec_cc_cntl1(enum typec_port_type type)
 {
@@ -151,6 +179,8 @@ static void sm5714_typec_set_vbus(struct sm5714_typec *sm, bool on)
 static void sm5714_typec_set_role(struct sm5714_typec *sm, enum usb_role role)
 {
 	int ret;
+
+	sm5714_typec_set_muic(sm, role);
 
 	ret = usb_role_switch_set_role(sm->role_sw, role);
 	if (ret)
@@ -483,6 +513,7 @@ static int sm5714_typec_probe(struct i2c_client *client)
 	struct device *dev = &client->dev;
 	struct fwnode_handle *connector;
 	struct sm5714_typec *sm;
+	struct i2c_client *muic;
 	int ret;
 
 	sm = devm_kzalloc(dev, sizeof(*sm), GFP_KERNEL);
@@ -500,6 +531,20 @@ static int sm5714_typec_probe(struct i2c_client *client)
 	if (IS_ERR(sm->regmap))
 		return dev_err_probe(dev, PTR_ERR(sm->regmap),
 				     "failed to init regmap\n");
+
+	muic = devm_i2c_new_dummy_device(dev, client->adapter, SM5714_MUIC_ADDR);
+	if (IS_ERR(muic)) {
+		dev_warn(dev, "no MUIC, USB host may not work: %ld\n",
+			 PTR_ERR(muic));
+	} else {
+		sm->muic = devm_regmap_init_i2c(muic,
+						&sm5714_typec_regmap_config);
+		if (IS_ERR(sm->muic)) {
+			dev_warn(dev, "failed to init the MUIC regmap: %ld\n",
+				 PTR_ERR(sm->muic));
+			sm->muic = NULL;
+		}
+	}
 
 	sm->vbus = devm_regulator_get(dev, "vbus");
 	if (IS_ERR(sm->vbus))
